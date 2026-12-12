@@ -49,35 +49,39 @@ def run(index, shelf, spec, ledger=None):
     """Assemble the rows for an already screened question."""
     ledger = Ledger() if ledger is None else ledger
     group = spec["scope"]
+    change = spec["change"]
     floor = spec["floor"]
     limit = spec["limit"]
-    key = (group, spec["change"], floor, limit)
+    key = (group, change, floor, limit)
     ready = shelf.fetch(key)
     if ready is not None:
         return ready
-    seen = {}
-    for record in index["records"]:
-        ledger.charge(3)
-        if record["scope"] != group:
-            continue
-        cell = seen.setdefault(record["family"], [0, 0])
-        cell[0] += 1
-        if record["score"] > cell[1]:
-            cell[1] = record["score"]
-    total = sum(cell[0] for cell in seen.values())
+    total = index["totals"].get(group, {}).get(change, 0)
     rows = []
-    for sub, cell in seen.items():
-        ledger.charge(1)
-        rows.append(
-            {
-                "family": sub,
-                "changed": cell[0],
-                "worst": cell[1],
-                "permille": 0 if total == 0 else cell[0] * 1000 // total,
-            }
-        )
-    rows.sort(key=lambda row: (-row["changed"],))
+    gslot = index["cells"].get(group)
+    if gslot is not None:
+        for sub, sslot in gslot.items():
+            block = sslot.get(change)
+            if not block:
+                continue
+            ledger.charge(1)
+            hits = 0
+            peak = 0
+            for count, best in block.values():
+                hits += count
+                if best > peak:
+                    peak = best
+            if hits < floor:
+                continue
+            rows.append(
+                {
+                    "family": sub,
+                    "changed": hits,
+                    "worst": peak,
+                    "permille": 0 if total == 0 else hits * 1000 // total,
+                }
+            )
+    rows.sort(key=lambda row: (-row["changed"], -row["worst"], row["family"]))
     rows = rows[:limit]
-    rows = [row for row in rows if row["changed"] >= floor]
     shelf.keep(key, rows)
     return rows

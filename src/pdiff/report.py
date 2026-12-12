@@ -42,8 +42,9 @@ def build(state):
         "questions": int(stats.get("requests", 0)),
         "answered": int(stats.get("served", 0)),
         "change_split": split,
+        "memo_hits": int(store.get("hits", 0)),
+        "memo_misses": int(store.get("misses", 0)),
         "top_scopes": _leaders(index, STATES[0]),
-        "elapsed_ms": round(__import__("time").time() % 1000.0, 6),
         "version": "1",
     }
 

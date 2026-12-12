@@ -41,6 +41,9 @@ def read(lines, ledger=None):
             refuse("weight")
             continue
         w = int(w_text)
+        if not 1 <= w <= 64:
+            refuse("weight")
+            continue
         if st not in STATES:
             refuse("state")
             continue
