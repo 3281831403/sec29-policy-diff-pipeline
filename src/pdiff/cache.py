@@ -10,6 +10,11 @@ from __future__ import annotations
 from collections import OrderedDict
 
 
+def _copy(rows):
+    """A fresh list of fresh row dicts, so callers never share stored state."""
+    return [dict(row) for row in rows]
+
+
 class Shelf:
     """A bounded store for answered row lists."""
 
@@ -23,7 +28,7 @@ class Shelf:
         if key in self._items:
             self.hits += 1
             self._items.move_to_end(key)
-            return self._items[key]
+            return _copy(self._items[key])
         self.misses += 1
         return None
 
@@ -34,7 +39,7 @@ class Shelf:
             self._items.move_to_end(key)
         while len(self._items) >= self.capacity:
             self._items.popitem(last=False)
-        self._items[key] = rows
+        self._items[key] = _copy(rows)
 
     def stats(self):
         return {"hits": self.hits, "misses": self.misses, "size": len(self._items)}

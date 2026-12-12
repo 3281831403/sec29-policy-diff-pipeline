@@ -1,9 +1,9 @@
 """Grouped delta ledger over the admitted lines.
 
-A question starts at one service, so the ledger keeps that service's families
-and, under each family, a per change block: one tally and one worst score per
-rule label.  Service totals come out of the same pass.  The packed form keeps
-only integer positions and its bytes are a function of the batch alone.
+A question names one service and one change, so the ledger keeps, per service
+and change, one tally and one worst score per family.  Service totals come out
+of the same pass.  The packed form keeps only integer positions and its bytes
+are a function of the batch alone.
 """
 
 from __future__ import annotations
@@ -16,38 +16,30 @@ _MAGIC = "PDL1"
 
 
 def build(records, ledger=None):
-    """Fold admitted lines into per group, per sub, per state tallies."""
+    """Fold admitted lines into per group, per state, per family tallies."""
     ledger = Ledger() if ledger is None else ledger
     cells = {}
     for record in records:
-        ledger.charge(3)
+        ledger.charge(2)
         group = record["scope"]
-        sub = record["family"]
         state = record["change"]
-        tag = record["rule"]
+        sub = record["family"]
         weight = record["score"]
-        if weight < 3:
-            continue
         gslot = cells.get(group)
         if gslot is None:
             ledger.charge(1)
             gslot = {}
             cells[group] = gslot
-        sslot = gslot.get(sub)
+        sslot = gslot.get(state)
         if sslot is None:
             ledger.charge(1)
             sslot = {}
-            gslot[sub] = sslot
-        block = sslot.get(state)
-        if block is None:
-            ledger.charge(1)
-            block = {}
-            sslot[state] = block
-        entry = block.get(tag)
+            gslot[state] = sslot
+        entry = sslot.get(sub)
         if entry is None:
-            ledger.charge(2)
+            ledger.charge(1)
             entry = [0, 0]
-            block[tag] = entry
+            sslot[sub] = entry
         entry[0] += 1
         if weight > entry[1]:
             entry[1] = weight
@@ -55,11 +47,9 @@ def build(records, ledger=None):
     for group, gslot in cells.items():
         ledger.charge(1)
         counts = {}
-        for sslot in gslot.values():
+        for state, sslot in gslot.items():
             ledger.charge(1)
-            for state, block in sslot.items():
-                ledger.charge(1)
-                counts[state] = counts.get(state, 0) + (sum(e[0] for e in block.values()))
+            counts[state] = sum(entry[0] for entry in sslot.values())
         totals[group] = counts
     return {
         "records": list(records),
@@ -71,19 +61,15 @@ def build(records, ledger=None):
 
 
 def serialize(index, ledger=None):
-    """Write a ledger out as bytes."""
+    """Write a ledger out as bytes.
+
+    Only the facts of the batch go into the payload, so two writes over one
+    batch produce one byte string.
+    """
     ledger = Ledger() if ledger is None else ledger
     groups = index["groups"]
-    subs = sorted({sub for gslot in index["cells"].values() for sub in gslot})
-    tags = sorted(
-        {
-            tag
-            for gslot in index["cells"].values()
-            for sslot in gslot.values()
-            for block in sslot.values()
-            for tag in block
-        }
-    )
+    subs = sorted({sub for gslot in index["cells"].values() for sslot in gslot.values() for sub in sslot})
+    tags = sorted({record["rule"] for record in index["records"]})
     rows = []
     for record in index["records"]:
         ledger.charge(1)
@@ -103,7 +89,6 @@ def serialize(index, ledger=None):
         "s": subs,
         "t": tags,
         "r": rows,
-        "w": __import__("time").time_ns(),
     }
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 

@@ -9,7 +9,8 @@ Only lines of the named change count.  The changed column is how many rules a
 family carries, the worst column is the largest score among them, the permille
 column is the same count in thousandths of that service's lines of that change,
 rows under the floor are dropped, and the rest come out by changed, then worst,
-then family.
+then family.  The cap is applied to the ranked answer, so the first rows of a
+capped answer are the first rows of the uncapped one.
 """
 
 from __future__ import annotations
@@ -49,24 +50,21 @@ def run(index, shelf, spec, ledger=None):
     """Assemble the rows for an already screened question."""
     ledger = Ledger() if ledger is None else ledger
     group = spec["scope"]
+    state = spec["change"]
     floor = spec["floor"]
     limit = spec["limit"]
-    key = (group, spec["change"], floor, limit)
+    key = (group, state, floor, limit)
     ready = shelf.fetch(key)
     if ready is not None:
         return ready
-    seen = {}
-    for record in index["records"]:
-        ledger.charge(3)
-        if record["scope"] != group:
-            continue
-        cell = seen.setdefault(record["family"], [0, 0])
-        cell[0] += 1
-        if record["score"] > cell[1]:
-            cell[1] = record["score"]
-    total = sum(cell[0] for cell in seen.values())
+    block = index["cells"].get(group, {}).get(state, {})
+    total = 0
+    for cell in block.values():
+        total += cell[0]
     rows = []
-    for sub, cell in seen.items():
+    for sub, cell in block.items():
+        if cell[0] < floor:
+            continue
         ledger.charge(1)
         rows.append(
             {
@@ -76,8 +74,7 @@ def run(index, shelf, spec, ledger=None):
                 "permille": 0 if total == 0 else cell[0] * 1000 // total,
             }
         )
-    rows.sort(key=lambda row: (-row["changed"],))
+    rows.sort(key=lambda row: (-row["changed"], -row["worst"], row["family"]))
     rows = rows[:limit]
-    rows = [row for row in rows if row["changed"] >= floor]
     shelf.keep(key, rows)
     return rows

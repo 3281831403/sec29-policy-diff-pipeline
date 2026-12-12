@@ -41,9 +41,10 @@ def build(state):
         "families": len({sub for gslot in index["cells"].values() for sub in gslot}),
         "questions": int(stats.get("requests", 0)),
         "answered": int(stats.get("served", 0)),
+        "memo_hits": int(store.get("hits", 0)),
+        "memo_misses": int(store.get("misses", 0)),
         "change_split": split,
         "top_scopes": _leaders(index, STATES[0]),
-        "elapsed_ms": round(__import__("time").time() % 1000.0, 6),
         "version": "1",
     }
 
